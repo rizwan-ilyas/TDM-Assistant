@@ -13,7 +13,27 @@ GROQ_MODEL = "openai/gpt-oss-20b"
 
 
 class GroqServiceError(Exception):
-    """Raised when the Groq interpretation service fails."""
+    """Raised when the Groq interpretation service fails.
+
+    str(error) is safe to show to users. Technical information,
+    such as configuration problems, goes in developer_detail.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        developer_detail: str | None = None,
+        not_configured: bool = False,
+    ):
+        super().__init__(message)
+        self.developer_detail = developer_detail or message
+        self.not_configured = not_configured
+
+
+AI_NOT_CONFIGURED_MESSAGE = (
+    "AI interpretation is not available in this setup."
+)
 
 
 def _json_serializer(value: Any):
@@ -561,7 +581,12 @@ def generate_ai_interpretation(
 
     if not isinstance(calculation_findings, dict):
         raise GroqServiceError(
-            "Calculation findings must be supplied as a dictionary."
+            "The AI interpretation could not be generated for this "
+            "assessment.",
+            developer_detail=(
+                "calculation_findings must be a dict, got "
+                f"{type(calculation_findings).__name__}."
+            ),
         )
 
     try:
@@ -569,13 +594,20 @@ def generate_ai_interpretation(
 
     except Exception as exc:
         raise GroqServiceError(
-            "Groq API key was not found. Check the Streamlit "
-            "Secrets configuration."
+            AI_NOT_CONFIGURED_MESSAGE,
+            developer_detail=(
+                "GROQ_API_KEY was not found in the Streamlit secrets "
+                "(.streamlit/secrets.toml locally, or the app's "
+                "Secrets settings when deployed)."
+            ),
+            not_configured=True,
         ) from exc
 
     if not api_key:
         raise GroqServiceError(
-            "Groq API key is empty."
+            AI_NOT_CONFIGURED_MESSAGE,
+            developer_detail="GROQ_API_KEY is set but empty in the Streamlit secrets.",
+            not_configured=True,
         )
 
     try:
@@ -628,7 +660,9 @@ def generate_ai_interpretation(
 
         if not response.choices:
             raise GroqServiceError(
-                "Groq returned no response choices."
+                "The AI service did not return an interpretation. "
+                "Please try again.",
+                developer_detail=f"Groq model {GROQ_MODEL} returned no choices.",
             )
 
         choice = response.choices[0]
@@ -636,7 +670,12 @@ def generate_ai_interpretation(
 
         if not interpretation:
             raise GroqServiceError(
-                "Groq returned an empty interpretation."
+                "The AI service did not return an interpretation. "
+                "Please try again.",
+                developer_detail=(
+                    f"Groq model {GROQ_MODEL} returned empty content "
+                    f"(finish_reason={choice.finish_reason})."
+                ),
             )
 
         interpretation = interpretation.strip()
@@ -656,5 +695,7 @@ def generate_ai_interpretation(
 
     except Exception as exc:
         raise GroqServiceError(
-            f"Unable to generate the AI interpretation: {exc}"
+            "The AI interpretation could not be generated right now. "
+            "Please try again later.",
+            developer_detail=f"{type(exc).__name__}: {exc}",
         ) from exc

@@ -4,6 +4,11 @@
 from dataclasses import dataclass
 from datetime import datetime
 
+# Sampling-time rules (see docs/digoxin_rule_register.md).
+MINIMUM_INTERVAL_HOURS = 6
+PREFERRED_WINDOW_START_HOURS = 8
+PREFERRED_WINDOW_END_HOURS = 12
+
 
 @dataclass(frozen=True)
 class SampleTimingAssessment:
@@ -132,7 +137,7 @@ def assess_sample_timing(
             ),
         )
 
-    if elapsed < 6:
+    if elapsed < MINIMUM_INTERVAL_HOURS:
         return SampleTimingAssessment(
             hours_since_last_dose=round(elapsed, 2),
             status="too_early",
@@ -146,7 +151,7 @@ def assess_sample_timing(
             ),
         )
 
-    if elapsed < 8:
+    if elapsed < PREFERRED_WINDOW_START_HOURS:
         return SampleTimingAssessment(
             hours_since_last_dose=round(elapsed, 2),
             status="minimum_interval_met",
@@ -160,7 +165,7 @@ def assess_sample_timing(
             ),
         )
 
-    if elapsed <= 12:
+    if elapsed <= PREFERRED_WINDOW_END_HOURS:
         return SampleTimingAssessment(
             hours_since_last_dose=round(elapsed, 2),
             status="preferred_window",

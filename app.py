@@ -4,12 +4,15 @@
 from __future__ import annotations
 
 import json
+import logging
+import os
 from dataclasses import asdict
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 
 from services.assessment_service import (
     build_digoxin_assessment,
@@ -19,6 +22,26 @@ from services.report_service import format_digoxin_report
 from services.groq_service import (
     generate_ai_interpretation,
     GroqServiceError,
+)
+from services.form_validation import (
+    CHECK,
+    ERROR,
+    FormValidationError,
+    collect_form_issues,
+    explain_service_error,
+)
+from services.result_report import (
+    build_result_report,
+    render_html,
+    render_pdf,
+)
+from services.lab_extraction_service import (
+    FILLED,
+    NOT_IN_REPORT,
+    DEFAULT_VISION_MODEL,
+    LabExtractionError,
+    SUPPORTED_TYPES as LAB_REPORT_TYPES,
+    extract_lab_report,
 )
 
 
@@ -33,6 +56,19 @@ st.set_page_config(
 )
 
 APP_TIMEZONE = ZoneInfo("Asia/Karachi")
+
+# Technical problems (missing API keys, service errors) are written
+# here for developers instead of being shown to users.
+logger = logging.getLogger("tdm_helper")
+
+if not logger.handlers:  # The script reruns; add the handler once.
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(
+        logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
+    )
+    logger.addHandler(_handler)
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
 
 local_now = datetime.now(APP_TIMEZONE)
 last_dose_default = local_now - timedelta(hours=10)
@@ -51,14 +87,29 @@ if "latest_assessment" not in st.session_state:
 if "latest_structured_assessment" not in st.session_state:
     st.session_state.latest_structured_assessment = None
 
-if "assessment_error" not in st.session_state:
-    st.session_state.assessment_error = None
+if "assessment_issues" not in st.session_state:
+    st.session_state.assessment_issues = []
+
+if "assessment_checks" not in st.session_state:
+    st.session_state.assessment_checks = []
 
 if "ai_interpretation" not in st.session_state:
     st.session_state.ai_interpretation = None
 
 if "ai_interpretation_error" not in st.session_state:
     st.session_state.ai_interpretation_error = None
+
+if "ai_unavailable" not in st.session_state:
+    st.session_state.ai_unavailable = False
+
+if "ai_developer_detail" not in st.session_state:
+    st.session_state.ai_developer_detail = None
+
+if "lab_extraction" not in st.session_state:
+    st.session_state.lab_extraction = None
+
+if "pending_lab_prefill" not in st.session_state:
+    st.session_state.pending_lab_prefill = None
 
 
 # ==================================================
@@ -136,6 +187,272 @@ def display_pk_section(
 # 4. HOME PAGE
 # ==================================================
 
+def get_optional_secret(name):
+    """Read a Streamlit secret without failing when none are set."""
+    try:
+        return st.secrets.get(name)
+    except Exception:
+        return None
+
+
+def developer_mode():
+    """Show technical details on screen only when a developer opts in.
+
+    Turn on with SHOW_DEVELOPER_DETAILS = true in
+    .streamlit/secrets.toml, or the TDM_DEVELOPER_MODE=1
+    environment variable.
+    """
+    flag = get_optional_secret("SHOW_DEVELOPER_DETAILS")
+
+    if flag is None:
+        flag = os.environ.get("TDM_DEVELOPER_MODE", "")
+
+    return str(flag).strip().casefold() in {"1", "true", "yes", "on"}
+
+
+def ai_configured():
+    """True when an AI service key is set up for this deployment."""
+    return bool(get_optional_secret("GROQ_API_KEY"))
+
+
+def log_technical_issue(context, detail):
+    """Record a technical problem for developers."""
+    if detail:
+        logger.warning("%s: %s", context, detail)
+
+
+def render_developer_detail(detail):
+    """Technical detail, visible only in developer mode."""
+    if detail and developer_mode():
+        with st.expander("Developer details"):
+            st.code(detail, language=None)
+
+
+def apply_pending_lab_prefill():
+    """Copy extracted lab values into the form before widgets render.
+
+    Streamlit only allows a widget's value to be set through
+    session state before that widget is drawn in the current run.
+    """
+    pending = st.session_state.pending_lab_prefill
+
+    if not pending:
+        return
+
+    for key, value in pending.items():
+        st.session_state[key] = value
+
+    st.session_state.pending_lab_prefill = None
+
+
+def render_lab_report_upload():
+    """Upload a lab report and pre-fill the laboratory fields."""
+
+    with st.expander(
+        "Fill from a laboratory report (PDF or picture)",
+        expanded=st.session_state.lab_extraction is not None,
+    ):
+        if ai_configured():
+            st.caption(
+                "PDFs with selectable text are read on this computer. "
+                "Pictures and scanned PDFs are read by an AI service, so "
+                "upload fictional reports only. Every filled value must "
+                "be checked against the report."
+            )
+            accepted_types = sorted(LAB_REPORT_TYPES)
+        else:
+            st.caption(
+                "Upload the lab's PDF report (one with selectable text). "
+                "Reading photos and scanned reports is not enabled in "
+                "this setup. Every filled value must be checked against "
+                "the report."
+            )
+            accepted_types = ["pdf"]
+
+        uploaded = st.file_uploader(
+            "Laboratory report",
+            type=accepted_types,
+            key="lab_report_upload",
+        )
+
+        if st.button(
+            "Read report and fill fields",
+            disabled=uploaded is None,
+            key="read_lab_report",
+        ):
+            try:
+                with st.spinner("Reading the laboratory report..."):
+                    extraction = extract_lab_report(
+                        uploaded.getvalue(),
+                        uploaded.name,
+                        api_key=get_optional_secret("GROQ_API_KEY"),
+                        vision_model=(
+                            get_optional_secret("GROQ_VISION_MODEL")
+                            or DEFAULT_VISION_MODEL
+                        ),
+                        today=local_now.date(),
+                    )
+
+            except LabExtractionError as exc:
+                log_technical_issue("Lab report extraction", exc.developer_detail)
+                st.session_state.lab_extraction = {
+                    "error": str(exc),
+                    "developer_detail": exc.developer_detail,
+                }
+
+            except Exception as exc:  # Never show a raw traceback to users.
+                logger.exception("Unexpected lab report extraction error")
+                st.session_state.lab_extraction = {
+                    "error": (
+                        "The report could not be read. Please try again, "
+                        "or type the values into the form."
+                    ),
+                    "developer_detail": f"{type(exc).__name__}: {exc}",
+                }
+
+            else:
+                statuses = extraction.field_statuses()
+                st.session_state.lab_extraction = {
+                    "file": uploaded.name,
+                    "method": extraction.method,
+                    "statuses": [asdict(row) for row in statuses],
+                    "digoxin_missing": extraction.digoxin_missing,
+                    "warnings": extraction.warnings,
+                }
+                st.session_state.pending_lab_prefill = (
+                    extraction.form_updates(local_now.date())
+                )
+
+            st.rerun()
+
+        summary = st.session_state.lab_extraction
+
+        if not summary:
+            return
+
+        if "error" in summary:
+            st.error(
+                f"**The report could not be read.** {summary['error']}\n\n"
+                "**What to do:** try a clearer, straight-on photo or the "
+                "original PDF from the lab, or type the values into the "
+                "form below."
+            )
+            render_developer_detail(summary.get("developer_detail"))
+            return
+
+        render_extraction_review(summary)
+
+
+
+STATUS_ICONS = {
+    FILLED: "\u2705",
+    NOT_IN_REPORT: "\u2796",
+}
+
+
+def render_extraction_review(summary):
+    """Show a status, reason and next step for every report field."""
+
+    statuses = summary["statuses"]
+    filled = sum(row["status"] == FILLED for row in statuses)
+    manual = [row for row in statuses if row["status"] not in (FILLED, NOT_IN_REPORT)]
+    missing = [row for row in statuses if row["status"] == NOT_IN_REPORT]
+
+    st.markdown(
+        f"**{summary['file']}** · read by {summary['method']}  \n"
+        f"{filled} filled · {len(manual)} need manual entry · "
+        f"{len(missing)} not in report"
+    )
+
+    if summary["digoxin_missing"]:
+        digoxin = statuses[0]
+        found = f" Found: `{digoxin['value']}`." if digoxin["value"] else ""
+        st.error(
+            "**The Digoxin concentration was not filled in**, and the "
+            f"assessment cannot run without it.{found} {digoxin['detail']}  \n"
+            f"**What to do:** {digoxin['action']}"
+        )
+
+    for row in manual:
+        if row["field"] == statuses[0]["field"]:
+            continue
+
+        found = f" (found: `{row['value']}`)" if row["value"] else ""
+        st.warning(
+            f"**{row['field']}**{found}: {row['detail']}  \n"
+            f"**What to do:** {row['action']}"
+        )
+
+    table = pd.DataFrame([
+        {
+            "": STATUS_ICONS.get(row["status"], "\u26a0\ufe0f"),
+            "Field": row["field"],
+            "Status": row["status"],
+            "Value": row["value"],
+            "Details": row["detail"],
+            "What to do": row["action"],
+        }
+        for row in statuses
+    ])
+
+    st.dataframe(table, hide_index=True, width="stretch")
+
+    if filled:
+        st.caption(
+            "Filled values are already in the form below. Compare each "
+            "one with the report before submitting."
+        )
+
+    for warning in summary["warnings"]:
+        st.info(warning)
+
+
+def _md(text):
+    """Escape user-entered text for st.markdown."""
+
+    text = str(text)
+
+    for char in "\\`*_[]<>#$|~":
+        text = text.replace(char, "\\" + char)
+
+    return text
+
+
+def render_form_issues(issues):
+    """List every blocking form problem with a fix and an example."""
+
+    count = len(issues)
+    st.error(
+        f"**The assessment cannot be submitted yet.** "
+        f"{count} problem{'s' if count != 1 else ''} must be fixed. "
+        "Each one is listed below with how to fix it."
+    )
+
+    for number, issue in enumerate(issues, start=1):
+        with st.container(border=True):
+            st.markdown(
+                f"**{number}. {_md(issue.field)}**  \n"
+                f":gray[Section: {_md(issue.section)}]"
+            )
+            st.markdown(f"**Problem:** {_md(issue.problem)}")
+            st.markdown(f"**How to fix:** {_md(issue.fix)}")
+
+            if issue.example:
+                st.markdown(f"**Example:** `{issue.example}`")
+
+
+def render_form_checks(checks):
+    """Non-blocking checks, such as a likely unit mix-up."""
+
+    for issue in checks:
+        st.warning(
+            f"**Please double-check {_md(issue.field)}** "
+            f"({_md(issue.section)}): {_md(issue.problem)}  \n"
+            f"**If needed:** {_md(issue.fix)}"
+            + (f" Example: `{issue.example}`" if issue.example else "")
+        )
+
+
 def render_home():
 
     st.title("💊 TDM Helper")
@@ -207,6 +524,8 @@ def render_home():
 # ==================================================
 
 def render_assessment():
+
+    apply_pending_lab_prefill()
 
     st.title("Patient Assessment")
 
@@ -517,6 +836,8 @@ def render_assessment():
 
     st.header("4. Laboratory Information")
 
+    render_lab_report_upload()
+
     concentration_col, unit_col = st.columns(2)
 
     with concentration_col:
@@ -726,9 +1047,12 @@ def render_assessment():
         # Clear all previous results immediately.
         st.session_state.latest_assessment = None
         st.session_state.latest_structured_assessment = None
-        st.session_state.assessment_error = None
+        st.session_state.assessment_issues = []
+        st.session_state.assessment_checks = []
         st.session_state.ai_interpretation = None
         st.session_state.ai_interpretation_error = None
+        st.session_state.ai_unavailable = False
+        st.session_state.ai_developer_detail = None
 
         try:
 
@@ -741,6 +1065,49 @@ def render_assessment():
                 sample_date,
                 sample_clock,
             )
+
+            # ------------------------------------------
+            # CHECK EVERY FIELD BEFORE ASSESSING
+            # ------------------------------------------
+
+            form_issues = collect_form_issues(
+                {
+                    "patient_id": patient_id,
+                    "age": age,
+                    "weight_enabled": weight_enabled,
+                    "weight_kg": weight_kg,
+                    "dose_value": dose_value,
+                    "dose_unit": dose_unit,
+                    "last_dose_time": last_dose_datetime,
+                    "sample_time": sample_datetime,
+                    "pre_dose_confirmed": pre_dose_confirmed,
+                    "next_dose_text": next_dose_time_input,
+                    "concentration": concentration,
+                    "potassium": potassium,
+                    "magnesium": magnesium,
+                    "magnesium_unit": magnesium_unit,
+                    "creatinine": creatinine,
+                    "creatinine_unit": creatinine_unit,
+                    "calcium": calcium,
+                    "calcium_unit": calcium_unit,
+                    "heart_rate_enabled": heart_rate_enabled,
+                    "heart_rate": heart_rate,
+                    "blood_pressure": blood_pressure,
+                    "symptom_onset": symptom_onset,
+                },
+                now=datetime.now(APP_TIMEZONE).replace(tzinfo=None),
+            )
+
+            st.session_state.assessment_checks = [
+                issue for issue in form_issues if issue.severity == CHECK
+            ]
+
+            blocking = [
+                issue for issue in form_issues if issue.severity == ERROR
+            ]
+
+            if blocking:
+                raise FormValidationError(blocking)
 
             next_dose_datetime = None
 
@@ -957,7 +1324,7 @@ def render_assessment():
                 structured_dict
             )
 
-            st.session_state.assessment_error = None
+            st.session_state.assessment_issues = []
 
             st.session_state.assessment_history.insert(
                 0,
@@ -984,23 +1351,57 @@ def render_assessment():
 
             except GroqServiceError as exc:
 
-                # Keep Python results even if Groq fails.
+                # Keep Python results even if the AI service fails.
+                log_technical_issue("AI interpretation", exc.developer_detail)
                 st.session_state.ai_interpretation_error = str(exc)
+                st.session_state.ai_unavailable = exc.not_configured
+                st.session_state.ai_developer_detail = exc.developer_detail
 
             except Exception as exc:
 
                 # Unexpected AI errors must not erase the assessment.
+                logger.exception("Unexpected AI interpretation error")
                 st.session_state.ai_interpretation_error = (
-                    f"AI interpretation could not be generated: {exc}"
+                    "The AI interpretation could not be generated right "
+                    "now. Please try again later."
+                )
+                st.session_state.ai_developer_detail = (
+                    f"{type(exc).__name__}: {exc}"
                 )
 
             st.success(
                 "Python assessment validation completed successfully."
             )
 
-        except (ValueError, TypeError, AttributeError) as exc:
+        except FormValidationError as exc:
 
-            st.session_state.assessment_error = str(exc)
+            st.session_state.assessment_issues = exc.issues
+
+            st.session_state.latest_assessment = None
+
+            st.session_state.latest_structured_assessment = None
+
+        except ValueError as exc:
+
+            # A rule only the assessment service checks.
+            st.session_state.assessment_issues = [
+                explain_service_error(str(exc))
+            ]
+
+            st.session_state.latest_assessment = None
+
+            st.session_state.latest_structured_assessment = None
+
+        except (TypeError, AttributeError) as exc:
+
+            # A programming error: log it, show a plain message.
+            logger.exception("Unexpected error while building the assessment")
+            st.session_state.assessment_issues = [
+                explain_service_error(
+                    "Something went wrong while processing the assessment. "
+                    "Check the entries and try again."
+                )
+            ]
 
             st.session_state.latest_assessment = None
 
@@ -1014,9 +1415,13 @@ def render_assessment():
     # DISPLAY ERRORS
     # ==================================================
 
-    if st.session_state.assessment_error:
+    if st.session_state.assessment_issues:
 
-        st.error(st.session_state.assessment_error)
+        render_form_issues(st.session_state.assessment_issues)
+
+    if st.session_state.assessment_checks:
+
+        render_form_checks(st.session_state.assessment_checks)
 
     # ==================================================
     # DISPLAY RESULTS
@@ -1306,16 +1711,24 @@ def render_assessment():
                 st.session_state.ai_interpretation
             )
 
-        elif st.session_state.ai_interpretation_error:
-
-            st.error(
-                st.session_state.ai_interpretation_error
-            )
+        elif st.session_state.ai_unavailable:
 
             st.info(
-                "Your Python assessment was completed and saved. "
-                "Only the AI interpretation failed."
+                "AI interpretation is not available in this setup. "
+                "All calculated results above are complete and are "
+                "included in the downloadable report."
             )
+
+            render_developer_detail(st.session_state.ai_developer_detail)
+
+        elif st.session_state.ai_interpretation_error:
+
+            st.warning(
+                st.session_state.ai_interpretation_error
+                + " Your calculated results above are complete and saved."
+            )
+
+            render_developer_detail(st.session_state.ai_developer_detail)
 
         else:
 
@@ -1369,6 +1782,69 @@ def render_assessment():
             )
 
         # --------------------------------------------------
+        # FORMATTED REPORT (PDF / HTML)
+        # --------------------------------------------------
+
+        st.divider()
+
+        st.header("Assessment Report")
+
+        st.caption(
+            "Includes the results, the decision rules applied, the "
+            "provisional reference range, the CrCl calculation and the "
+            "AI-assisted interpretation."
+        )
+
+        report_document = build_result_report(
+            latest,
+            ai_interpretation=st.session_state.ai_interpretation,
+            ai_error=st.session_state.ai_interpretation_error,
+            generated_at=datetime.now(APP_TIMEZONE),
+        )
+
+        report_html = render_html(report_document)
+
+        pdf_col, html_col = st.columns(2)
+
+        with pdf_col:
+
+            try:
+                report_pdf = render_pdf(report_document)
+            except Exception as exc:
+                logger.exception("PDF report rendering failed")
+                st.error(
+                    "The PDF could not be created. Use the HTML download, "
+                    "which contains the same report."
+                )
+                render_developer_detail(f"{type(exc).__name__}: {exc}")
+            else:
+                st.download_button(
+                    "Download Report (PDF)",
+                    data=report_pdf,
+                    file_name=f"{latest['patient_id']}_tdm_report.pdf",
+                    mime="application/pdf",
+                    type="primary",
+                    width="stretch",
+                    on_click="ignore",
+                )
+
+        with html_col:
+
+            st.download_button(
+                "Download Report (HTML)",
+                help="Opens in any web browser and prints cleanly.",
+                data=report_html.encode("utf-8"),
+                file_name=f"{latest['patient_id']}_tdm_report.html",
+                mime="text/html",
+                width="stretch",
+                on_click="ignore",
+            )
+
+        with st.expander("Preview report", expanded=False):
+
+            components.html(report_html, height=900, scrolling=True)
+
+        # --------------------------------------------------
         # DOWNLOAD TEXT REPORT
         # --------------------------------------------------
 
@@ -1381,7 +1857,6 @@ def render_assessment():
                 f"{latest['patient_id']}_digoxin_assessment.txt"
             ),
             mime="text/plain",
-            type="primary",
             width="stretch",
             on_click="ignore",
         )
@@ -1485,7 +1960,12 @@ def render_history():
 
         st.session_state.latest_structured_assessment = None
 
-        st.session_state.assessment_error = None
+        st.session_state.assessment_issues = []
+        st.session_state.assessment_checks = []
+
+        st.session_state.ai_unavailable = False
+
+        st.session_state.ai_developer_detail = None
 
         st.session_state.ai_interpretation = None
 
