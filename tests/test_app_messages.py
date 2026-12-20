@@ -47,3 +47,18 @@ def test_developer_mode_shows_the_technical_detail(monkeypatch):
     details = [e for e in app.expander if e.label == "Developer details"]
     assert details
     assert "GROQ_API_KEY" in details[0].code[0].value
+
+
+@pytest.mark.parametrize("api_key", ["", "test-key"])
+def test_lab_report_chooser_accepts_pdf_only(monkeypatch, api_key):
+    monkeypatch.setenv("TDM_DEVELOPER_MODE", "0")
+
+    app = AppTest.from_file("../app.py", default_timeout=30)
+    app.secrets["GROQ_API_KEY"] = api_key
+    app.run()
+    app.sidebar.radio[0].set_value("Patient Assessment").run()
+
+    uploaders = app.get("file_uploader")
+    assert len(uploaders) == 1
+    assert list(uploaders[0].proto.type) == [".pdf"]
+    assert "PDF only" in uploaders[0].proto.label
