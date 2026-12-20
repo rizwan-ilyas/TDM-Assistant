@@ -40,7 +40,6 @@ from services.lab_extraction_service import (
     NOT_IN_REPORT,
     DEFAULT_VISION_MODEL,
     LabExtractionError,
-    SUPPORTED_TYPES as LAB_REPORT_TYPES,
     extract_lab_report,
 )
 
@@ -249,29 +248,30 @@ def render_lab_report_upload():
     """Upload a lab report and pre-fill the laboratory fields."""
 
     with st.expander(
-        "Fill from a laboratory report (PDF or picture)",
+        "Fill from a laboratory report (PDF)",
         expanded=st.session_state.lab_extraction is not None,
     ):
         if ai_configured():
             st.caption(
-                "PDFs with selectable text are read on this computer. "
-                "Pictures and scanned PDFs are read by an AI service, so "
-                "upload fictional reports only. Every filled value must "
-                "be checked against the report."
+                "Choose the lab's report as a **PDF file**. PDFs with "
+                "selectable text are read on this server; scanned PDFs "
+                "are read by an AI service, so upload fictional reports "
+                "only. Check every filled value against the report."
             )
-            accepted_types = sorted(LAB_REPORT_TYPES)
         else:
             st.caption(
-                "Upload the lab's PDF report (one with selectable text). "
-                "Reading photos and scanned reports is not enabled in "
-                "this setup. Every filled value must be checked against "
-                "the report."
+                "Choose the lab's report as a **PDF file**, ideally the "
+                "original one sent by the lab (with selectable text). "
+                "Check every filled value against the report."
             )
-            accepted_types = ["pdf"]
 
         uploaded = st.file_uploader(
-            "Laboratory report",
-            type=accepted_types,
+            "Laboratory report (PDF only)",
+            type=["pdf"],
+            help=(
+                "Only .pdf files can be selected. Pictures such as JPG "
+                "or PNG are not accepted."
+            ),
             key="lab_report_upload",
         )
 
@@ -333,9 +333,8 @@ def render_lab_report_upload():
         if "error" in summary:
             st.error(
                 f"**The report could not be read.** {summary['error']}\n\n"
-                "**What to do:** try a clearer, straight-on photo or the "
-                "original PDF from the lab, or type the values into the "
-                "form below."
+                "**What to do:** upload the original PDF from the lab, "
+                "or type the values into the form below."
             )
             render_developer_detail(summary.get("developer_detail"))
             return

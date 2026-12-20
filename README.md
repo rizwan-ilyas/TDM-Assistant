@@ -9,7 +9,7 @@ Turn a Digoxin blood level, its timing and the patient's lab results into a clea
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![Streamlit](https://img.shields.io/badge/Streamlit-1.68-FF4B4B?logo=streamlit&logoColor=white)
 ![Groq](https://img.shields.io/badge/AI-Groq-F55036)
-![Tests](https://img.shields.io/badge/tests-134%20passing-2EA44F?logo=pytest&logoColor=white)
+![Tests](https://img.shields.io/badge/tests-136%20passing-2EA44F?logo=pytest&logoColor=white)
 ![Status](https://img.shields.io/badge/status-educational%20prototype-orange)
 
 </div>
@@ -61,7 +61,7 @@ TDM Helper brings these pieces together:
 | | Feature | Details |
 |---|---|---|
 | 🧮 | **Rule-based assessment** | Sample timing check, comparison against the proposed HFrEF range, and unit normalisation to ng/mL. All rules live in Python and are covered by tests. |
-| 📄 | **Lab report import** | Upload a **PDF** to fill the lab fields automatically. Text PDFs are read **on the server** with no AI. **Photos and scanned PDFs** are read by a Groq vision model when a key is set up. |
+| 📄 | **Lab report import** | Choose the lab's **PDF** (the file chooser accepts `.pdf` only) to fill the lab fields automatically. Text PDFs are read **on the server** with no AI. **Scanned PDFs** are read by a Groq vision model when a key is set up. |
 | 🔍 | **Field-by-field import status** | Each lab field is marked *Filled*, *Needs manual entry* or *Not in report*, with the reason and what to do. A value is never filled without a recognised unit. |
 | 🛑 | **Clear form errors** | Each problem that blocks submission names the field, the reason, the fix and an example, such as *"Use a dot, e.g. `0.8`"*. Likely unit mix-ups get a non-blocking *"please double-check"* warning. |
 | 💊 | **Pharmacokinetics** | Cockcroft-Gault CrCl, Digoxin clearance, volume of distribution, elimination rate constant and half-life, each with its formula and status. |
@@ -76,7 +76,7 @@ TDM Helper brings these pieces together:
 
 ```mermaid
 flowchart LR
-    A[Lab report<br/>PDF / photo] -->|optional| B[Lab extraction<br/>lab_extraction_service]
+    A[Lab report<br/>PDF] -->|optional| B[Lab extraction<br/>lab_extraction_service]
     B --> C[Assessment form<br/>app.py]
     U[User input] --> C
     C --> D{Form validation<br/>form_validation}
@@ -96,11 +96,12 @@ flowchart LR
 
 ### Lab report extraction
 
-| Upload | How it's read | Leaves the server? |
+The file chooser accepts **PDF files only** (`.pdf`); pictures such as JPG or PNG can't be selected.
+
+| PDF type | How it's read | Leaves the server? |
 |---|---|---|
-| PDF with selectable text | Text layer read with `pypdfium2`, then a rule-based parser | No |
-| Photo (PNG / JPG / WEBP) | Groq vision model returns JSON | Yes, to Groq |
-| Scanned PDF (no text) | Pages rendered to images, then the Groq vision model | Yes, to Groq |
+| PDF with selectable text (as sent by the lab) | Text layer read with `pypdfium2`, then a rule-based parser | No |
+| Scanned PDF (no text) | Pages rendered to images, then a Groq vision model returns JSON | Yes, to Groq (needs a key) |
 
 The parser handles layouts common in Pakistani lab reports:
 - results grouped into panels
@@ -179,7 +180,7 @@ Open **http://localhost:8501**.
 > [!TIP]
 > **GitHub Codespaces:** the repo includes a [dev container](.devcontainer/devcontainer.json) with Python 3.12. Open it in Codespaces, wait for the dependencies to install, then run `streamlit run app.py`.
 
-Without a Groq key the app still works fully, except for the AI explanation and photo reading.
+Without a Groq key the app still works fully, except for the AI explanation and reading scanned PDFs.
 
 ---
 
@@ -191,7 +192,7 @@ Settings are read from **Streamlit secrets**. Create `.streamlit/secrets.toml` f
 # Required for AI features. Free key: https://console.groq.com/keys
 GROQ_API_KEY = "gsk_your_key_here"
 
-# Optional: vision model for photos and scanned PDFs.
+# Optional: vision model for scanned PDFs.
 # Current options: https://console.groq.com/docs/vision
 GROQ_VISION_MODEL = "qwen/qwen3.8-27b"
 
@@ -201,7 +202,7 @@ GROQ_VISION_MODEL = "qwen/qwen3.8-27b"
 
 | Setting | Required | Purpose |
 |---|---|---|
-| `GROQ_API_KEY` | For AI | Turns on the AI interpretation and photo / scanned-PDF reading |
+| `GROQ_API_KEY` | For AI | Turns on the AI interpretation and scanned-PDF reading |
 | `GROQ_VISION_MODEL` | No | Chooses the Groq vision model. Set it when Groq retires the default. |
 | `SHOW_DEVELOPER_DETAILS` | No | Shows a *Developer details* box under errors. The environment variable `TDM_DEVELOPER_MODE=1` does the same. |
 
@@ -218,7 +219,7 @@ The sidebar has four pages: **Home**, **Patient Assessment**, **History & Downlo
 1. **Patient Information:** fictional ID (e.g. `DEMO-001`), age, weight, sex and heart-failure severity.
 2. **Medication Information:** Digoxin dose (mg or mcg) and frequency.
 3. **Dose and Sample Timing:** last dose time and blood sample time, or a pre-dose sample with the next dose time.
-4. **Laboratory Information:** open *Fill from a laboratory report* and upload a PDF (try [`samples/lab_reports/report_01_standard.pdf`](samples/lab_reports/report_01_standard.pdf)). Check the review table against the report, or type the values in.
+4. **Laboratory Information:** open *Fill from a laboratory report (PDF)* and choose a PDF file (try [`samples/lab_reports/report_01_standard.pdf`](samples/lab_reports/report_01_standard.pdf)). Check the review table against the report, or type the values in.
 5. **Clinical Observations:** symptoms, heart rate and blood pressure.
 6. **Medical History and Other Medications:** free text that gives context.
 7. Click **Validate and Assess**. You'll then see:
@@ -256,7 +257,7 @@ TDM-Assistant/
 ├── services/
 │   ├── assessment_service.py      # Validates inputs and builds the assessment
 │   ├── form_validation.py         # Field-level errors with fix and example
-│   ├── lab_extraction_service.py  # PDF/photo lab report reading
+│   ├── lab_extraction_service.py  # PDF lab report reading
 │   ├── groq_service.py            # AI interpretation (de-identified prompt)
 │   ├── result_report.py           # PDF and HTML report builder
 │   └── report_service.py          # TXT report and history export
@@ -268,7 +269,7 @@ TDM-Assistant/
 ├── samples/
 │   ├── lab_reports/               # 12 fictional lab reports for testing
 │   └── make_sample_reports.py     # Regenerates the sample reports
-├── tests/                         # pytest suite (134 tests)
+├── tests/                         # pytest suite (136 tests)
 ├── .streamlit/config.toml         # Theme
 ├── .devcontainer/                 # Codespaces / dev container setup
 └── requirements.txt
@@ -277,7 +278,7 @@ TDM-Assistant/
 **Tech stack:**
 - Python and Streamlit for the app and interface
 - pandas for tables
-- Groq for the AI explanation and photo reading
+- Groq for the AI explanation and scanned-PDF reading
 - pypdfium2 for reading PDFs
 - Pillow for images
 - ReportLab for the PDF report
@@ -316,7 +317,7 @@ python tests/test_sample_reports_e2e.py
 
 - **Standard reports, alternative units and edge cases**, including results below the detection limit
 - **Pakistani-style layouts** with invented lab names
-- **Photos, a WhatsApp-quality image and a scanned PDF** for AI reading
+- **A scanned PDF** for AI reading, plus photo samples used by the extraction tests (the app's chooser accepts PDFs only)
 
 What each file should produce is listed in [`samples/lab_reports/README.md`](samples/lab_reports/README.md). To regenerate them:
 
@@ -332,8 +333,8 @@ python samples/make_sample_reports.py
 |---|---|
 | `ModuleNotFoundError` when running tests | Use `python -m pytest` from the project root. |
 | "AI interpretation is not available in this setup" | Add `GROQ_API_KEY` to your secrets and restart the app. |
-| The uploader only accepts PDFs | Photos need a Groq key; without one, only text PDFs are accepted. |
-| Photos fail to read | Set `GROQ_VISION_MODEL` to a current vision model from [Groq's vision docs](https://console.groq.com/docs/vision). Turn on `SHOW_DEVELOPER_DETAILS` to see the exact error. |
+| Can't select a JPG or PNG | By design: only `.pdf` files are accepted. Ask the lab for the PDF, or type the values in. |
+| A scanned PDF fails to read | Add `GROQ_API_KEY`, and set `GROQ_VISION_MODEL` to a current vision model from [Groq's vision docs](https://console.groq.com/docs/vision). Turn on `SHOW_DEVELOPER_DETAILS` to see the exact error. |
 | A value from the report wasn't filled | Expected when the unit is unsupported or missing, or the result is like `<0.2`. The review table says why; type the value in. |
 | `venv` fails on Linux (`ensurepip` missing) | `sudo apt install python3-venv`, or use `pip install virtualenv && virtualenv .venv`. |
 
@@ -371,7 +372,7 @@ python samples/make_sample_reports.py
 **Known limitations:**
 - The rules are drafts pending Pharmacy approval.
 - CrCl is an estimate, not a measured kidney function.
-- Lab values from photos are AI readings and must be checked against the report.
+- Lab values from scanned PDFs are AI readings and must be checked against the report.
 - History is kept only for the current browser session.
 - The timezone is fixed to `Asia/Karachi`.
 
