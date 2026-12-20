@@ -1,0 +1,66 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> /Contents 4 0 R >>
+endobj
+4 0 obj
+<< /Length 2081 >>
+stream
+BT
+40 790 Td
+/F2 16 Tf (SAHIL MEDICAL LABS) Tj 0 -24 Td
+/F1 8 Tf (Main Boulevard, Gulberg, Lahore \(fictional\)  |  UAN 000-000-000) Tj 0 -16 Td
+/F1 8 Tf (------------------------------------------------------------------------------) Tj 0 -16 Td
+/F1 10 Tf (Patient Name : Demo Patient \(fictional\)   MR No : MR-0091-2231) Tj 0 -18 Td
+/F1 10 Tf (Age / Gender : 67 Year\(s\) / Female        Lab No: SML-261216-118) Tj 0 -18 Td
+/F1 10 Tf (Consultant   : Dr. Demo Cardiologist \(fictional\)) Tj 0 -18 Td
+/F1 10 Tf (Registered On: 16-12-2026 10:30 AM) Tj 0 -18 Td
+/F1 10 Tf (Collected On : 16-12-2026 11:05 AM) Tj 0 -18 Td
+/F1 10 Tf (Reported On  : 16-12-2026 06:40 PM) Tj 0 -18 Td
+/F1 8 Tf (------------------------------------------------------------------------------) Tj 0 -16 Td
+/F2 11 Tf (SERUM DIGOXIN LEVEL) Tj 0 -19 Td
+/F2 10 Tf (Test Name               Result   Normal Range    Unit) Tj 0 -18 Td
+/F1 10 Tf (Digoxin                 2.4 H    0.8 - 2.0       ng/mL) Tj 0 -18 Td
+/F2 11 Tf (URINE ELECTROLYTES \(SPOT\)) Tj 0 -19 Td
+/F2 10 Tf (Test Name               Result   Normal Range    Unit) Tj 0 -18 Td
+/F1 10 Tf (Urine Potassium         38                       mmol/L) Tj 0 -18 Td
+/F1 10 Tf (Urine Creatinine        92                       mg/dL) Tj 0 -18 Td
+/F2 11 Tf (SERUM ELECTROLYTES) Tj 0 -19 Td
+/F2 10 Tf (Test Name               Result   Normal Range    Unit) Tj 0 -18 Td
+/F1 10 Tf (Sodium                  131 L    135 - 145       mEq/L) Tj 0 -18 Td
+/F1 10 Tf (Potassium               5.4 H    3.5 - 5.1       mEq/L) Tj 0 -18 Td
+/F2 11 Tf (RENAL PROFILE) Tj 0 -19 Td
+/F2 10 Tf (Test Name               Result   Normal Range    Unit) Tj 0 -18 Td
+/F1 10 Tf (Serum Creatinine        1.9 H    0.6 - 1.2       mg/dL) Tj 0 -18 Td
+/F1 8 Tf (------------------------------------------------------------------------------) Tj 0 -16 Td
+/F1 8 Tf (Lab reports should be interpreted by a physician in correlation) Tj 0 -16 Td
+/F1 8 Tf (with clinical findings. Electronically verified report.) Tj 0 -16 Td
+/F1 8 Tf (FICTIONAL TEST REPORT - NOT A REAL PATIENT) Tj 0 -16 Td
+ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier-Bold /Encoding /WinAnsiEncoding >>
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000251 00000 n 
+0000002384 00000 n 
+0000002479 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+2579
+%%EOF

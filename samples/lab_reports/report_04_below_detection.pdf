@@ -1,0 +1,53 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> /Contents 4 0 R >>
+endobj
+4 0 obj
+<< /Length 1152 >>
+stream
+BT
+40 790 Td
+/F2 16 Tf (CITY DIAGNOSTIC LAB) Tj 0 -24 Td
+/F1 8 Tf (Department of Clinical Chemistry  |  Lahore \(fictional\)) Tj 0 -16 Td
+/F1 8 Tf (------------------------------------------------------------------------------) Tj 0 -16 Td
+/F1 10 Tf (Patient ID: DEMO-004        Age/Sex: 65 Y / Male) Tj 0 -18 Td
+/F1 10 Tf (Referred by: Dr. Demo Physician \(fictional\)) Tj 0 -18 Td
+/F1 10 Tf (Sample collected: 16/12/2026 08:05) Tj 0 -18 Td
+/F1 10 Tf (Reported: 16/12/2026 12:00) Tj 0 -18 Td
+/F1 8 Tf (------------------------------------------------------------------------------) Tj 0 -16 Td
+/F2 10 Tf (Test                      Result    Unit      Reference) Tj 0 -18 Td
+/F1 10 Tf (Serum Digoxin             <0.2      ng/mL     0.5 - 2.0) Tj 0 -18 Td
+/F1 10 Tf (Potassium                 4.1       mmol/L    3.5 - 5.1) Tj 0 -18 Td
+/F1 10 Tf (Creatinine                0.9       mg/dL     0.6 - 1.3) Tj 0 -18 Td
+/F1 8 Tf (------------------------------------------------------------------------------) Tj 0 -16 Td
+/F1 8 Tf (Results relate only to the sample received.) Tj 0 -16 Td
+/F1 8 Tf (FICTIONAL TEST REPORT - NOT A REAL PATIENT) Tj 0 -16 Td
+ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier-Bold /Encoding /WinAnsiEncoding >>
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000251 00000 n 
+0000001455 00000 n 
+0000001550 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+1650
+%%EOF
